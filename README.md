@@ -124,7 +124,7 @@ The platform has been redesigned for a modern, high-conversion SaaS aesthetic.
    JWT_SECRET=min_32_chars_secret
    ENCRYPTION_KEY=min_32_chars_key
    GOOGLE_GENERATIVE_AI_API_KEY=your_gemini_key
-   NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=your_cloud_name
+   CLOUDINARY_CLOUD_NAME=your_cloud_name
    CLOUDINARY_API_KEY=your_api_key
    CLOUDINARY_API_SECRET=your_api_secret
    NODE_ENV=development

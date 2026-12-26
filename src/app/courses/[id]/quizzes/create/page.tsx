@@ -183,7 +183,7 @@ export default function CreateQuizPage() {
                <ArrowLeft className="mr-2 h-4 w-4" /> Back to Course Management
              </Link>
              <h1 className="text-3xl font-headline font-bold">Academic Quiz Builder</h1>
-             <p className="text-muted-foreground">Design assessments to evaluate your students' understanding.</p>
+             <p className="text-muted-foreground">Design assessments to evaluate your students&apos; understanding.</p>
           </div>
         </header>
 

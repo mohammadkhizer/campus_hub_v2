@@ -5,7 +5,7 @@ import { useEffect, useState, use } from 'react';
 import { Navbar } from '@/components/navbar';
 import { RouteGuard } from '@/components/route-guard';
 import { useAuth } from '@/context/auth-context';
-import { getQuiz, saveAttempt, getAttempts } from '@/lib/store';
+import { getQuiz, saveAttempt, getAttempts, startAttempt, autosaveAttempt } from '@/lib/store';
 import { checkEnrollment } from '@/app/actions/courses';
 import { Quiz, QuizAttempt } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -42,8 +42,11 @@ function TakeQuizContent({ id }: { id: string }) {
   const [showPassword, setShowPassword] = useState(false);
   const [passwordError, setPasswordError] = useState(false);
 
-  // Anti-Cheat state
+  // Anti-Cheat & Server Timer state
   const [isCheated, setIsCheated] = useState(false);
+  const [effectiveDeadline, setEffectiveDeadline] = useState<string | null>(null);
+  const [attemptStarted, setAttemptStarted] = useState(false);
+  const [timeLeftSec, setTimeLeftSec] = useState<number | null>(null);
 
   useEffect(() => {
     const fetchQuiz = async () => {
@@ -76,10 +79,22 @@ function TakeQuizContent({ id }: { id: string }) {
         }
 
         // Shuffle questions for each user
-        const shuffledQuestions = [...data.questions].sort(() => Math.random() - 0.5);
+        const shuffledQuestions = [...(data.questions || [])].sort(() => Math.random() - 0.5);
         setQuiz({ ...data, questions: shuffledQuestions });
-        if (data.password) {
+        if ((data as any).isLocked || (data as any).hasPassword) {
           setIsLocked(true);
+        } else if (profile?.role === 'student') {
+          const startRes: any = await startAttempt(id);
+          if (startRes?.success && startRes.data) {
+            if (startRes.data.expired) {
+              setScore(startRes.data.score || 0);
+              setIsSubmitted(true);
+            } else {
+              if (startRes.data.savedAnswers) setAnswers(startRes.data.savedAnswers);
+              if (startRes.data.effectiveDeadline) setEffectiveDeadline(startRes.data.effectiveDeadline);
+              setAttemptStarted(true);
+            }
+          }
         }
       } else {
         router.push('/dashboard');
@@ -110,8 +125,9 @@ function TakeQuizContent({ id }: { id: string }) {
           completedAt: new Date().toISOString(),
           status: 'disqualified',
           answers: answers,
+          quizPassword: enteredPassword,
           requestId: crypto.randomUUID(),
-        };
+        } as any;
         saveAttempt(profile?.id || 'unknown', disqualifiedAttempt);
       }
     };
@@ -155,12 +171,52 @@ function TakeQuizContent({ id }: { id: string }) {
     };
   }, [quiz, isLocked, isSubmitted, isCheated, profile, answers, id]);
 
+  // Debounced server autosave
+  useEffect(() => {
+    if (!attemptStarted || isLocked || isSubmitted || isCheated || isPreview) return;
+    const timer = setTimeout(() => {
+      autosaveAttempt(id, answers).catch(() => undefined);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [answers, attemptStarted, isLocked, isSubmitted, isCheated, isPreview, id]);
+
+  // Server deadline countdown
+  useEffect(() => {
+    if (!effectiveDeadline || isSubmitted || isCheated || isPreview) return;
+    const updateTimer = () => {
+      const remaining = Math.max(0, Math.floor((new Date(effectiveDeadline).getTime() - Date.now()) / 1000));
+      setTimeLeftSec(remaining);
+      if (remaining === 0) {
+        submitQuiz();
+      }
+    };
+    updateTimer();
+    const interval = setInterval(updateTimer, 1000);
+    return () => clearInterval(interval);
+  }, [effectiveDeadline, isSubmitted, isCheated, isPreview]);
+
   if (loading) return <div className="flex justify-center items-center h-screen"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary"></div></div>;
   if (!quiz) return <div className="flex justify-center items-center h-screen">Quiz not found or not published.</div>;
 
-  const handleUnlock = (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (enteredPassword === quiz.password) {
+    const unlocked: any = await getQuiz(id, enteredPassword);
+    if (unlocked && !unlocked.isLocked) {
+      const shuffledQuestions = [...(unlocked.questions || [])].sort(() => Math.random() - 0.5);
+      setQuiz({ ...unlocked, questions: shuffledQuestions });
+      if (profile?.role === 'student') {
+        const startRes: any = await startAttempt(id, enteredPassword);
+        if (startRes?.success && startRes.data) {
+          if (startRes.data.expired) {
+            setScore(startRes.data.score || 0);
+            setIsSubmitted(true);
+          } else {
+            if (startRes.data.savedAnswers) setAnswers(startRes.data.savedAnswers);
+            if (startRes.data.effectiveDeadline) setEffectiveDeadline(startRes.data.effectiveDeadline);
+            setAttemptStarted(true);
+          }
+        }
+      }
       setIsLocked(false);
       setPasswordError(false);
     } else {
@@ -313,8 +369,9 @@ function TakeQuizContent({ id }: { id: string }) {
         completedAt: new Date().toISOString(),
         status: 'completed',
         answers,
+        quizPassword: enteredPassword,
         requestId: crypto.randomUUID(),
-      };
+      } as any;
 
       try {
         await saveAttempt(profile.id, attempt);
@@ -354,7 +411,7 @@ function TakeQuizContent({ id }: { id: string }) {
               </div>
             ) : (
               <>
-                <p className="text-muted-foreground mb-6">You've finished the {quiz.title} quiz.</p>
+                <p className="text-muted-foreground mb-6">You&apos;ve finished the {quiz.title} quiz.</p>
                 <div className="grid grid-cols-2 gap-4 max-w-md mx-auto mb-8">
                   <div className="p-4 bg-muted rounded-xl">
                     <p className="text-3xl font-bold text-primary">{score} / {quiz.questions.length}</p>

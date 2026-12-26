@@ -258,7 +258,7 @@ export default function LandingPage() {
                     </div>
 
                     <p className="font-mono text-sm text-muted-foreground leading-relaxed mb-8 italic">
-                      "{f.content}"
+                      &quot;{f.content}&quot;
                     </p>
 
                     <div className="flex items-center gap-4 pt-6 border-t border-dashed">

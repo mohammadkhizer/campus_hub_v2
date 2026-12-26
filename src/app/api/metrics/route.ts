@@ -1,7 +1,34 @@
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
+import { getSessionAction } from '@/app/actions/auth';
+import { USER_ROLES } from '@/lib/constants';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const bearerToken = process.env.METRICS_BEARER_TOKEN;
+  const authHeader = request.headers.get('authorization');
+
+  let authorized = false;
+
+  if (bearerToken && authHeader === `Bearer ${bearerToken}`) {
+    authorized = true;
+  } else {
+    const session = await getSessionAction();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (
+      session.role !== USER_ROLES.ADMINISTRATOR &&
+      session.role !== USER_ROLES.SUPERADMIN
+    ) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    authorized = true;
+  }
+
+  if (!authorized) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   const uptime = process.uptime();
   const memoryUsage = process.memoryUsage();
   const dbState = mongoose.connection.readyState;

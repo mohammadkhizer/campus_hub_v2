@@ -594,7 +594,7 @@ function CourseManagePage() {
                         </CardContent>
                       </Card>
                     ))}
-                    {(!course.notes || course.notes.length === 0) && <div className="text-center py-20 bg-white rounded-2xl border-2 border-dashed">No materials yet. Click "Add Material" to start.</div>}
+                    {(!course.notes || course.notes.length === 0) && <div className="text-center py-20 bg-white rounded-2xl border-2 border-dashed">No materials yet. Click &quot;Add Material&quot; to start.</div>}
                     
                     <Dialog open={!!editingNoteId} onOpenChange={(o) => !o && setEditingNoteId(null)}>
                       <DialogContent>

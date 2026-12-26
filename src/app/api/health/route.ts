@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import dbConnect, { isUsingBackup } from '@/lib/mongoose';
+import { isMaintenanceMode } from '@/lib/maintenance';
 import mongoose from 'mongoose';
 
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,7 @@ export async function GET() {
     return NextResponse.json(
       {
         status: 'healthy',
+        maintenance: isMaintenanceMode(),
         timestamp: new Date().toISOString(),
         database: {
           connected: true,

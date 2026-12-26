@@ -12,6 +12,8 @@ interface LogEntry {
 }
 
 class Logger {
+  private isPersisting = false;
+
   private format(level: LogLevel, message: string, context?: Record<string, any>): LogEntry {
     return {
       level,
@@ -31,8 +33,14 @@ class Logger {
       console.log(output);
     }
 
-    // Persist to Database for important logs
-    if (['error', 'security', 'warn'].includes(entry.level) || entry.context?.persist) {
+    // Persist to Database for important logs (with re-entrancy & skipPersist guards)
+    const shouldPersist =
+      (['error', 'security', 'warn'].includes(entry.level) || entry.context?.persist) &&
+      !entry.context?.skipPersist &&
+      !this.isPersisting;
+
+    if (shouldPersist) {
+      this.isPersisting = true;
       try {
         // Dynamic import to avoid circular dependencies and ensure it only runs on server
         const dbConnect = (await import('./mongoose')).default;
@@ -48,6 +56,8 @@ class Logger {
       } catch (dbErr) {
         // Fallback if DB logging fails - don't throw to avoid crashing the main process
         console.error('CRITICAL: Log persistence failed', dbErr);
+      } finally {
+        this.isPersisting = false;
       }
     }
   }

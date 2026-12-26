@@ -35,7 +35,7 @@ export async function getSystemStats(): Promise<ActionResponse<{ stats: any, rec
         User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
         Course.countDocuments(),
         Quiz.countDocuments(),
-        Attempt.countDocuments(),
+        Attempt.countDocuments({ status: { $ne: 'in_progress' }, isArchived: { $ne: true } }),
         User.find().sort({ createdAt: -1 }).limit(10).select('-password').lean()
       ]);
 

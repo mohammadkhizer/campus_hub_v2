@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import dbConnect from '@/lib/mongoose';
 import { getSessionAction } from '@/app/actions/auth';
+import { logger } from '@/lib/logger';
 
 const ComplaintSchema = z.object({
   subject: z.string().min(5, "Subject must be at least 5 characters"),
@@ -57,7 +58,7 @@ export async function submitComplaintAction(data: any) {
                 <div style="padding: 24px;">
                   <p><strong>Category:</strong> ${validatedData.category}</p>
                   <p><strong>Severity:</strong> <span style="color: #dc2626; font-weight: bold;">${validatedData.severity.toUpperCase()}</span></p>
-                  <p><strong>From:</strong> ${session!.firstName} ${session!.lastName} (${session!.id})</p>
+                  <p><strong>From:</strong> ${shouldBeAnonymous ? 'ANONYMOUS STUDENT' : `${session!.firstName} ${session!.lastName} (${session!.id})`}</p>
                   <hr />
                   <h3>Subject: ${validatedData.subject}</h3>
                   <p>${validatedData.description}</p>
@@ -72,7 +73,7 @@ export async function submitComplaintAction(data: any) {
             `
           });
         } catch (err) {
-          console.error('Failed to notify committee:', err);
+          logger.error('Failed to notify committee', { error: (err as any)?.message });
         }
       }
 
@@ -88,13 +89,18 @@ export async function getStudentComplaintsAction() {
     if (!session) return [];
 
     await dbConnect();
+    const { resignPrivateCloudinaryUrl } = await import('@/lib/cloudinary-signing');
     const complaints = await ComplaintModel.find({ student: session.id }).sort({ createdAt: -1 }).lean();
     return JSON.parse(JSON.stringify(complaints)).map((c: any) => ({
       ...c,
-      id: c._id.toString()
+      id: c._id.toString(),
+      evidence: (c.evidence || []).map((ev: any) => ({
+        ...ev,
+        url: resignPrivateCloudinaryUrl(ev.url),
+      })),
     }));
   } catch (error) {
-    console.error('Error fetching student complaints:', error);
+    logger.error('Error fetching student complaints', { error: (error as any)?.message });
     return [];
   }
 }
@@ -107,13 +113,20 @@ export async function getAllComplaintsAction() {
     }
 
     await dbConnect();
+    const { resignPrivateCloudinaryUrl } = await import('@/lib/cloudinary-signing');
     const complaints = await ComplaintModel.find({}).sort({ createdAt: -1 }).lean();
     return JSON.parse(JSON.stringify(complaints)).map((c: any) => ({
       ...c,
-      id: c._id.toString()
+      id: c._id.toString(),
+      student: c.isAnonymous || c.category === 'anti-ragging' ? undefined : c.student,
+      studentName: c.isAnonymous || c.category === 'anti-ragging' ? 'ANONYMOUS STUDENT' : c.studentName,
+      evidence: (c.evidence || []).map((ev: any) => ({
+        ...ev,
+        url: resignPrivateCloudinaryUrl(ev.url),
+      })),
     }));
   } catch (error) {
-    console.error('Error fetching all complaints:', error);
+    logger.error('Error fetching all complaints', { error: (error as any)?.message });
     return [];
   }
 }
@@ -137,7 +150,7 @@ export async function updateComplaintStatusAction(complaintId: string, status: s
     revalidatePath('/student/complaints');
     return { success: true };
   } catch (error) {
-    console.error('Error updating complaint status:', error);
+    logger.error('Error updating complaint status', { error: (error as any)?.message });
     return { success: false, error: "Update failed" };
   }
 }

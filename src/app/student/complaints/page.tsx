@@ -103,6 +103,7 @@ function StudentComplaintsContent() {
       const file = files[i];
       const formDataUpload = new FormData();
       formDataUpload.append('file', file);
+      formDataUpload.append('purpose', 'complaint_evidence');
 
       const res = await uploadFileToCloudinary(formDataUpload);
       if (res.success) {
@@ -375,7 +376,7 @@ function StudentComplaintsContent() {
                              complaint.status === 'resolved' ? 'text-green-800' : 
                              complaint.status === 'pending' ? 'text-amber-800' : 
                              complaint.status === 'in-review' ? 'text-blue-800' : 'text-red-800'
-                           }`}>"{complaint.response}"</p>
+                           }`}>&quot;{complaint.response}&quot;</p>
                         </div>
                       )}
                    </div>

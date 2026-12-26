@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import { createAction } from '@/lib/action-factory';
 import { USER_ROLES } from '@/lib/constants';
+import { logger } from '@/lib/logger';
 
 // ── STUDENT ACTIONS ──
 
@@ -19,31 +20,98 @@ export async function getPlacementProfileAction() {
     if (!session) throw new Error('Unauthorized');
 
     await dbConnect();
+    const { resignPrivateCloudinaryUrl } = await import('@/lib/cloudinary-signing');
     let profile = await PlacementProfile.findOne({ student: session.id });
     
     if (!profile) {
       profile = await PlacementProfile.create({ student: session.id });
     }
 
-    return JSON.parse(JSON.stringify(profile));
+    const dto = JSON.parse(JSON.stringify(profile));
+    if (dto.resumeUrl) {
+      dto.resumeUrl = resignPrivateCloudinaryUrl(dto.resumeUrl);
+    }
+    return dto;
   } catch (error: any) {
-    console.error('Error fetching placement profile:', error);
+    logger.error('Error fetching placement profile', { error: error?.message });
     return null;
   }
 }
+
+const PlacementProfileUpdateSchema = z
+  .object({
+    personalDetails: z
+      .object({
+        tenthPercentage: z.number().min(0).max(100).optional(),
+        twelfthPercentage: z.number().min(0).max(100).optional(),
+        diplomaPercentage: z.number().min(0).max(100).optional(),
+        gapYears: z.number().int().min(0).max(10).optional(),
+      })
+      .strict()
+      .optional(),
+    academicMetrics: z
+      .object({
+        currentCGPA: z.number().min(0).max(10).optional(),
+        activeBacklogs: z.number().int().min(0).max(50).optional(),
+        totalBacklogs: z.number().int().min(0).max(100).optional(),
+        attendancePercentage: z.number().min(0).max(100).optional(),
+      })
+      .strict()
+      .optional(),
+    skills: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(100),
+            level: z.enum(['beginner', 'intermediate', 'expert']).default('beginner'),
+          })
+          .strict()
+      )
+      .optional(),
+    experience: z
+      .array(
+        z
+          .object({
+            title: z.string().min(1).max(120),
+            company: z.string().min(1).max(120),
+            type: z.enum(['internship', 'job', 'project']),
+            startDate: z.union([z.string(), z.date()]),
+            endDate: z.union([z.string(), z.date()]).optional(),
+            description: z.string().max(2000).optional(),
+          })
+          .strict()
+      )
+      .optional(),
+    certifications: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(150),
+            organization: z.string().min(1).max(150),
+            issueDate: z.union([z.string(), z.date()]),
+            certificateUrl: z.string().url().optional().or(z.literal('')),
+          })
+          .strict()
+      )
+      .optional(),
+    resumeUrl: z.string().url().optional().or(z.literal('')),
+    status: z.enum(['active', 'placed', 'opted-out']).optional(),
+    requestId: z.string().optional(),
+  })
+  .strict();
 
 export async function updatePlacementProfileAction(data: any) {
   return createAction({
     name: 'updatePlacementProfileAction',
     allowedRoles: [USER_ROLES.STUDENT],
-    handler: async (validatedData) => {
+    inputSchema: PlacementProfileUpdateSchema,
+    handler: async (validatedData, { user: session }) => {
       // Security: If student updates academics, reset verification status
-      const updateData = { ...validatedData };
+      const updateData: Record<string, any> = { ...validatedData };
       if (validatedData.academicMetrics || validatedData.personalDetails) {
         updateData['academicMetrics.isVerified'] = false;
       }
 
-      const session = await getSession(); // Handler context has session but let's be explicit if needed
       const profile = await PlacementProfile.findOneAndUpdate(
         { student: session!.id },
         { $set: updateData },
@@ -91,7 +159,7 @@ export async function getEligibleDrivesAction() {
 
     return eligibleDrives;
   } catch (error) {
-    console.error('Error fetching eligible drives:', error);
+    logger.error('Error fetching eligible drives', { error: (error as any)?.message });
     return [];
   }
 }
@@ -179,7 +247,7 @@ export async function getAllApplicationsAction(driveId: string) {
 
     return JSON.parse(JSON.stringify(applications));
   } catch (error) {
-    console.error('Error fetching applications:', error);
+    logger.error('Error fetching applications', { error: (error as any)?.message });
     return [];
   }
 }

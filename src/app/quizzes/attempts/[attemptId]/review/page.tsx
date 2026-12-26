@@ -32,7 +32,8 @@ function ReviewAttemptContent({ attemptId }: { attemptId: string }) {
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
-      const attemptData = await serverGetAttempt(attemptId);
+      const attemptRes = await serverGetAttempt(attemptId);
+      const attemptData = attemptRes.success ? attemptRes.data : null;
       if (attemptData) {
         setAttempt(attemptData);
         setGradeScore(attemptData.score);
@@ -97,7 +98,7 @@ function ReviewAttemptContent({ attemptId }: { attemptId: string }) {
                 )}
             </div>
             <h1 className="text-3xl font-headline font-bold text-slate-900">{quiz.title}</h1>
-            <p className="text-slate-500 font-medium">Evaluate the student's performance and provide feedback.</p>
+            <p className="text-slate-500 font-medium">Evaluate the student&apos;s performance and provide feedback.</p>
           </div>
           <Button variant="outline" onClick={() => router.back()} className="bg-white">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back
@@ -204,7 +205,7 @@ function ReviewAttemptContent({ attemptId }: { attemptId: string }) {
                                     ? (isCorrectMCQ ? 'bg-emerald-50 text-emerald-900 border border-emerald-100' : 'bg-rose-50 text-rose-900 border border-rose-100')
                                     : 'bg-blue-50 text-blue-900 border border-blue-100'
                                 }`}>
-                                    <p className="text-[10px] font-bold uppercase tracking-widest mb-1 opacity-70">Student's Response</p>
+                                    <p className="text-[10px] font-bold uppercase tracking-widest mb-1 opacity-70">Student&apos;s Response</p>
                                     <p className="font-medium whitespace-pre-wrap">{studentAnswer}</p>
                                 </div>
 

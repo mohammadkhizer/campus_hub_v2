@@ -4,6 +4,7 @@ import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
 import { AuthProvider } from "@/context/auth-context";
 
+import { headers } from 'next/headers';
 import { getSessionAction } from '@/app/actions/auth';
 
 export const metadata: Metadata = {
@@ -21,11 +22,12 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // SSR Hydration point: Fetch session on the server before client paints
+  // SSR Hydration point: Read CSP nonce & fetch session on the server before client paints
+  const nonce = (await headers()).get('x-nonce') || undefined;
   const session = await getSessionAction() as any;
 
   return (
-    <html lang="en">
+    <html lang="en" data-csp-nonce={nonce}>
       <head>
         {/* Fraunces — distinctive optical-size variable serif for headlines */}
         {/* JetBrains Mono — premium monospace for UI/body text */}

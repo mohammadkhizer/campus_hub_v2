@@ -174,7 +174,7 @@ export default function AdminClassroomList() {
                                     </AlertDialogTrigger>
                                     <AlertDialogContent>
                                       <AlertDialogHeader>
-                                        <AlertDialogTitle>Delete "{cls.name}"?</AlertDialogTitle>
+                                        <AlertDialogTitle>Delete &quot;{cls.name}&quot;?</AlertDialogTitle>
                                         <AlertDialogDescription>
                                           This will permanently remove this classroom and all student/course assignments.
                                         </AlertDialogDescription>

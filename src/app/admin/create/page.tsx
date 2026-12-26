@@ -239,14 +239,18 @@ function CreateQuizContent() {
     }
     setAiLoading(true);
     try {
-      const result = await generateQuizQuestions({
+      const aiRes = await generateQuizQuestions({
         contextText: aiContext,
         topicKeywords: aiTopic ? aiTopic.split(',').map((s) => s.trim()) : [],
         numQuestions: 5,
         difficulty,
       });
 
-      const newQs: DraftQuestion[] = result.questions.map((q, idx) => ({
+      if (!aiRes.success) {
+        throw new Error(aiRes.error || 'AI generation failed');
+      }
+
+      const newQs: DraftQuestion[] = aiRes.data.questions.map((q, idx) => ({
         id: `ai-${Date.now()}-${idx}`,
         questionText: q.questionText,
         answerChoices: q.answerChoices as [string, string, string, string],

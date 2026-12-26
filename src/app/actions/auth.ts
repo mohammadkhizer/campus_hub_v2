@@ -25,66 +25,53 @@ const signupSchema = z.object({
   password: z.string().min(6),
   firstName: z.string().min(2),
   lastName: z.string().min(2),
-  role: z.nativeEnum(USER_ROLES).default(USER_ROLES.STUDENT),
   enrollmentNumber: z.string().optional(),
   contactNumber: z.string().optional(),
 });
 
 export async function loginAction(formData: FormData) {
-  console.log('--- [DEBUG] loginAction started ---');
   try {
     // 1. Rate Limiting
-    console.log('Checking rate limit...');
     const rateLimit = await checkRateLimit({ limit: 20, windowMs: 60 * 1000 }, 'login');
     if (!rateLimit.success) {
-      console.log('Rate limit exceeded');
       return { error: `Too many attempts. Try again in ${rateLimit.reset} seconds.` };
     }
 
     // 2. Database connection
-    console.log('Connecting to database...');
     await dbConnect();
     
     // 3. Validation
-    console.log('Validating data...');
     const rawData = Object.fromEntries(formData.entries());
     const validated = loginSchema.safeParse(rawData);
     
     if (!validated.success) {
-      console.log('Validation failed');
       return { error: 'Invalid input data' };
     }
 
     const { email, password } = validated.data;
 
     // 4. User lookup
-    console.log('Looking up user:', email);
     const user = await User.findOne({ email });
     if (!user) {
-      console.log('User not found');
       logger.warn('Failed login attempt: User not found', { email });
       return { error: 'Invalid credentials' };
     }
 
     // 5. Password comparison
-    console.log('Comparing passwords...');
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      console.log('Password mismatch');
       logger.warn('Failed login attempt: Invalid password', { email });
       return { error: 'Invalid credentials' };
     }
 
     // 6. Token generation and Cookie setting
-    console.log('Generating token...');
     if (!JWT_SECRET) {
-      console.error('JWT_SECRET is missing!');
+      logger.error('JWT_SECRET is missing!');
       return { error: 'Server configuration error' };
     }
 
     const token = jwt.sign({ userId: user._id.toString(), pv: user.passwordVersion || 0 }, JWT_SECRET, { expiresIn: '7d' });
     
-    console.log('Setting cookie...');
     const cookieStore = await cookies();
     cookieStore.set('authToken', token, { 
       httpOnly: true, 
@@ -94,11 +81,9 @@ export async function loginAction(formData: FormData) {
       sameSite: 'strict'
     });
 
-    console.log('Login successful');
     logger.info('User logged in', { userId: user._id, email });
     return { success: true };
   } catch (error: any) {
-    console.error('--- [DEBUG] loginAction FATAL ERROR ---', error);
     logger.error('Login action error', { error: error.message, stack: error.stack });
     return { error: 'An unexpected error occurred: ' + (error.message || 'Unknown error') };
   }
@@ -122,7 +107,8 @@ export async function signupAction(formData: FormData) {
       return { error: 'Invalid input: ' + validated.error.errors[0].message };
     }
 
-    const { email, password, firstName, lastName, role, enrollmentNumber, contactNumber } = validated.data;
+    const { email, password, firstName, lastName, enrollmentNumber, contactNumber } = validated.data;
+    const role = USER_ROLES.STUDENT;
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -401,6 +387,12 @@ export async function updateCoordinatorAction(coordinatorId: string, data: { fir
     }
 
     await dbConnect();
+    const targetUser = await User.findById(coordinatorId).select('role').lean();
+    if (!targetUser) return { success: false, error: "Coordinator not found." };
+    if ((targetUser as any).role !== 'teacher') {
+      return { success: false, error: "Forbidden: Target user is not a coordinator." };
+    }
+
     const existing = await User.findOne({ email: data.email, _id: { $ne: coordinatorId } });
     if (existing) return { success: false, error: "Email already in use by another user." };
 

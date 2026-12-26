@@ -119,7 +119,7 @@ export default function HelpPage() {
           <div className="space-y-3">
             {filteredFaqs.length === 0 ? (
               <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 font-mono text-xs text-slate-500">
-                No matching questions found for "{query}".
+                No matching questions found for &quot;{query}&quot;.
               </div>
             ) : (
               filteredFaqs.map((faq, idx) => (

@@ -41,6 +41,8 @@ export async function checkRateLimit(
   const now = Date.now();
   const key = `ratelimit:${namespace}:${ip}`;
 
+  const isProduction = env.NODE_ENV === 'production' || process.env.NODE_ENV === 'production';
+
   // UPSTASH REDIS APPROACH
   if (redis) {
     try {
@@ -68,9 +70,14 @@ export async function checkRateLimit(
         reset: Math.ceil(Math.max(0, ttl) / 1000),
       };
     } catch (error) {
+      if (isProduction) {
+        throw new Error('Upstash Redis rate limiting failed in production; in-memory fallback is disabled.');
+      }
       console.warn(`[RateLimit] Redis failed for ${key}. Falling back to memory.`, error);
-      // Fall through to memory approach if redis throws
+      // Fall through to memory approach in non-production only
     }
+  } else if (isProduction) {
+    throw new Error('Upstash Redis is mandatory in production for rate limiting.');
   }
 
   // MEMORY FALLBACK APPROACH

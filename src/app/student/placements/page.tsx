@@ -148,7 +148,7 @@ function StudentPlacementsContent() {
                 <DialogTitle>Update Placement Metrics</DialogTitle>
                 <DialogDescription>
                   These details are used to calculate your eligibility for upcoming drives. 
-                  <span className="block mt-2 text-red-500 font-bold text-xs">Note: Updating metrics will reset your "Verified" status and require TPO re-approval.</span>
+                  <span className="block mt-2 text-red-500 font-bold text-xs">Note: Updating metrics will reset your &quot;Verified&quot; status and require TPO re-approval.</span>
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleUpdateProfile} className="space-y-4 py-4">
@@ -257,7 +257,7 @@ function StudentPlacementsContent() {
                   <p className="text-2xl font-black text-slate-900 uppercase">{profile?.status || 'Active'}</p>
                 </div>
               </div>
-              <p className="text-xs text-slate-500 italic">"Keep applying to improve your chances."</p>
+              <p className="text-xs text-slate-500 italic">&quot;Keep applying to improve your chances.&quot;</p>
             </CardContent>
           </Card>
         </div>

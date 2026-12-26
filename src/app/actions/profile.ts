@@ -1,28 +1,37 @@
 'use server';
 
+import { cookies } from 'next/headers';
 import dbConnect from '@/lib/mongoose';
 import User from '@/models/User';
 import bcrypt from 'bcryptjs';
 import { getSessionAction } from '@/app/actions/auth';
-import { createAction } from '@/lib/action-factory';
+import { createAction, ActionResponse } from '@/lib/action-factory';
 import { USER_ROLES } from '@/lib/constants';
 import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
 
-const UpdateProfileSchema = z.object({
-  firstName: z.string().min(2),
-  lastName: z.string().min(2),
-  email: z.string().email(),
-  enrollmentNumber: z.string().optional(),
-  contactNumber: z.string().optional(),
-  currentPassword: z.string().optional(),
-  newPassword: z.string().min(6).optional().or(z.literal('')),
-  requestId: z.string().optional(),
-});
+const UpdateProfileSchema = z
+  .object({
+    firstName: z.string().min(2).max(100),
+    lastName: z.string().min(2).max(100),
+    contactNumber: z.string().max(30).optional().or(z.literal('')),
+    currentPassword: z.string().optional(),
+    newPassword: z.string().min(6).optional().or(z.literal('')),
+    requestId: z.string().optional(),
+  })
+  .strict();
+
+const NotificationPrefsSchema = z
+  .object({
+    notes: z.boolean(),
+    announcements: z.boolean(),
+    requestId: z.string().optional(),
+  })
+  .strict();
 
 /**
- * Get full profile of the currently logged-in user, including stats.
+ * Get full profile of the currently logged-in user, including stats and preferences.
  */
 export async function getMyProfile() {
   const session = await getSessionAction();
@@ -34,7 +43,6 @@ export async function getMyProfile() {
 
   const userData = JSON.parse(JSON.stringify(user));
 
-  // Role-specific stats
   let stats: Record<string, number> = {};
 
   if (session.role === 'student') {
@@ -44,7 +52,7 @@ export async function getMyProfile() {
 
     const [enrollmentCount, attemptCount, classroomCount] = await Promise.all([
       EnrollmentModel.countDocuments({ student: session.id }),
-      AttemptModel.countDocuments({ studentId: session.id }),
+      AttemptModel.countDocuments({ student: session.id, status: { $ne: 'in_progress' } }),
       ClassroomModel.countDocuments({ students: session.id }),
     ]);
 
@@ -98,60 +106,130 @@ export async function getMyProfile() {
     role: userData.role,
     enrollmentNumber: userData.enrollmentNumber,
     contactNumber: userData.contactNumber,
+    authProvider: (userData.authProvider || 'local') as 'local' | 'google',
+    notificationPrefs: {
+      notes: userData.notificationPrefs?.notes ?? true,
+      announcements: userData.notificationPrefs?.announcements ?? true,
+    },
     createdAt: userData.createdAt,
     stats,
   };
 }
 
 /**
- * Update the currently logged-in user's own profile.
+ * Update the currently logged-in user's own profile (or password for local users).
+ * Email, role, and enrollmentNumber are read-only.
  */
 export async function updateMyProfile(data: any) {
-  return createAction({
-    name: 'updateMyProfile',
-    inputSchema: UpdateProfileSchema,
-    allowedRoles: [USER_ROLES.STUDENT, USER_ROLES.TEACHER, USER_ROLES.ADMINISTRATOR, USER_ROLES.SUPERADMIN],
-    handler: async (validatedData, { user: session }) => {
-      const { firstName, lastName, email, enrollmentNumber, contactNumber, currentPassword, newPassword } = validatedData;
+  return createAction(
+    {
+      name: 'updateMyProfile',
+      inputSchema: UpdateProfileSchema,
+      allowedRoles: [
+        USER_ROLES.STUDENT,
+        USER_ROLES.TEACHER,
+        USER_ROLES.ADMINISTRATOR,
+        USER_ROLES.SUPERADMIN,
+      ],
+      handler: async (validatedData, { user: session }) => {
+        const { firstName, lastName, contactNumber, currentPassword, newPassword } = validatedData;
 
-      // Check email uniqueness (excluding current user)
-      const existing = await User.findOne({ email, _id: { $ne: session!.id } });
-      if (existing) throw new Error('Email is already taken by another account.');
+        const user = await User.findById(session!.id);
+        if (!user) throw new Error('User not found.');
 
-      // Check enrollment uniqueness
-      if (enrollmentNumber && enrollmentNumber.trim() !== '') {
-        const existingEnrollment = await User.findOne({ enrollmentNumber: enrollmentNumber.trim(), _id: { $ne: session!.id } });
-        if (existingEnrollment) throw new Error('Enrollment Number is already in use.');
-      }
+        const updateFields: Record<string, any> = {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          contactNumber: contactNumber?.trim() || null,
+        };
 
-      const user = await User.findById(session!.id);
-      if (!user) throw new Error('User not found.');
+        const updateQuery: Record<string, any> = { $set: updateFields };
 
-      const updateData: any = {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        email: email.trim(),
-        enrollmentNumber: enrollmentNumber?.trim() || null,
-        contactNumber: contactNumber?.trim() || null,
-      };
-
-      // Password change — requires current password verification
-      if (newPassword && newPassword.trim().length > 0) {
-        if (!currentPassword) {
-          throw new Error('Current password is required to set a new password.');
+        if (newPassword && newPassword.trim().length > 0) {
+          if ((user as any).authProvider === 'google') {
+            throw new Error('Password changes are not available for Google-only accounts.');
+          }
+          if (!currentPassword) {
+            throw new Error('Current password is required to set a new password.');
+          }
+          const isMatch = await bcrypt.compare(currentPassword, (user as any).password);
+          if (!isMatch) {
+            logger.security('Failed password change attempt: Incorrect current password', {
+              userId: session!.id,
+            });
+            throw new Error('Current password is incorrect.');
+          }
+          updateFields.password = await bcrypt.hash(newPassword, 12);
+          updateQuery.$inc = { passwordVersion: 1 };
         }
-        const isMatch = await bcrypt.compare(currentPassword, user.password);
-        if (!isMatch) {
-          logger.security('Failed password change attempt: Incorrect current password', { userId: session!.id });
-          throw new Error('Current password is incorrect.');
-        }
-        updateData.password = await bcrypt.hash(newPassword, 12);
-      }
 
-      await User.findByIdAndUpdate(session!.id, updateData);
-      logger.info('Profile updated', { userId: session!.id });
-      revalidatePath('/profile');
-      return { success: true };
-    }
-  }, data);
+        await User.findByIdAndUpdate(session!.id, updateQuery);
+        logger.info('Profile updated', { userId: session!.id });
+        revalidatePath('/settings');
+        revalidatePath('/profile');
+        return { success: true };
+      },
+    },
+    data
+  );
+}
+
+/**
+ * Invalidate all active sessions for the current user by incrementing passwordVersion.
+ */
+export async function logoutAllDevicesAction(): Promise<ActionResponse<{ loggedOutAll: boolean }>> {
+  return createAction(
+    {
+      name: 'logoutAllDevicesAction',
+      allowedRoles: [
+        USER_ROLES.STUDENT,
+        USER_ROLES.TEACHER,
+        USER_ROLES.ADMINISTRATOR,
+        USER_ROLES.SUPERADMIN,
+      ],
+      handler: async (_input, { user: session }) => {
+        await User.findByIdAndUpdate(session!.id, { $inc: { passwordVersion: 1 } });
+        const cookieStore = await cookies();
+        cookieStore.delete('authToken');
+        logger.security('User logged out of all devices', { userId: session!.id });
+        return { loggedOutAll: true };
+      },
+    },
+    {}
+  );
+}
+
+/**
+ * Update optional notification toggles (notes and announcements).
+ * Quiz, assignment, and security emails are mandatory and cannot be disabled.
+ */
+export async function updateNotificationPrefsAction(data: {
+  notes: boolean;
+  announcements: boolean;
+  requestId?: string;
+}): Promise<ActionResponse<{ notificationPrefs: { notes: boolean; announcements: boolean } }>> {
+  return createAction(
+    {
+      name: 'updateNotificationPrefsAction',
+      inputSchema: NotificationPrefsSchema,
+      allowedRoles: [
+        USER_ROLES.STUDENT,
+        USER_ROLES.TEACHER,
+        USER_ROLES.ADMINISTRATOR,
+        USER_ROLES.SUPERADMIN,
+      ],
+      handler: async (validated, { user: session }) => {
+        const prefs = {
+          notes: validated.notes,
+          announcements: validated.announcements,
+        };
+        await User.findByIdAndUpdate(session!.id, {
+          $set: { notificationPrefs: prefs },
+        });
+        revalidatePath('/settings');
+        return { notificationPrefs: prefs };
+      },
+    },
+    data
+  );
 }

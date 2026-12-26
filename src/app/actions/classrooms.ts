@@ -7,6 +7,7 @@ import UserModel from '@/models/User';
 import { getSessionAction } from '@/app/actions/auth';
 import { revalidatePath } from 'next/cache';
 import { toDTO } from '@/lib/dto';
+import { logger } from '@/lib/logger';
 
 /**
  * Fetch all classrooms with populated student/course counts.
@@ -46,14 +47,27 @@ export async function getClassrooms() {
  * Get a single classroom detail with fully resolved students & courses for editing.
  */
 export async function getClassroomDetail(id: string) {
+  const session = await getSessionAction();
+  if (!session) return null;
+
   await dbConnect();
   const classroom = await ClassroomModel.findById(id)
     .populate('students', 'firstName lastName email')
-    .populate('courses', 'title code')
+    .populate('courses', 'title code faculty')
     .populate('createdBy', 'firstName lastName')
     .lean();
 
   if (!classroom) return null;
+
+  if (session.role === 'student') {
+    const isMember = (classroom.students || []).some((s: any) => (s._id || s).toString() === session.id);
+    if (!isMember) return null;
+  } else if (session.role === 'teacher') {
+    const teachesCourse = (classroom.courses || []).some((c: any) => c.faculty?.toString() === session.id);
+    if (!teachesCourse) return null;
+  } else if (!['administrator', 'superadmin'].includes(session.role)) {
+    return null;
+  }
 
   const dto = toDTO<any>(classroom);
 
@@ -76,8 +90,8 @@ export async function getClassroomDetail(id: string) {
 export async function saveClassroom(data: any) {
   try {
     const session = await getSessionAction();
-    if (!session || (session.role !== 'administrator' && session.role !== 'teacher')) {
-      return { error: 'Unauthorized: Only administrators and teachers can manage classrooms.' };
+    if (!session || !['administrator', 'superadmin'].includes(session.role)) {
+      return { error: 'Unauthorized: Only administrators can manage classrooms.' };
     }
 
     await dbConnect();
@@ -90,24 +104,10 @@ export async function saveClassroom(data: any) {
     };
 
     if (id) {
-      // Update existing
       const existing = await ClassroomModel.findById(id).lean();
       if (!existing) return { error: 'Classroom not found.' };
-
-      // Teachers can only update students and courses, not name/description
-      if (session.role === 'teacher') {
-        await ClassroomModel.findByIdAndUpdate(id, {
-          students: classroomData.students,
-          courses: classroomData.courses,
-        });
-      } else {
-        await ClassroomModel.findByIdAndUpdate(id, classroomData);
-      }
+      await ClassroomModel.findByIdAndUpdate(id, classroomData);
     } else {
-      // Create new — admin only
-      if (session.role !== 'administrator') {
-        return { error: 'Only administrators can create new classrooms.' };
-      }
       classroomData.createdBy = session.id;
       await ClassroomModel.create(classroomData);
     }
@@ -116,7 +116,7 @@ export async function saveClassroom(data: any) {
     revalidatePath('/dashboard');
     return { success: true };
   } catch (error: any) {
-    console.error('Error saving classroom:', error);
+    logger.error('Error saving classroom', { error: error?.message });
     return { error: error.message };
   }
 }
@@ -127,7 +127,7 @@ export async function saveClassroom(data: any) {
 export async function deleteClassroom(id: string) {
   try {
     const session = await getSessionAction();
-    if (!session || session.role !== 'administrator') {
+    if (!session || !['administrator', 'superadmin'].includes(session.role)) {
       return { error: 'Only administrators can delete classrooms.' };
     }
 
@@ -136,7 +136,7 @@ export async function deleteClassroom(id: string) {
     revalidatePath('/admin/classrooms');
     return { success: true };
   } catch (error: any) {
-    console.error('Error deleting classroom:', error);
+    logger.error('Error deleting classroom', { error: error?.message });
     return { error: error.message };
   }
 }
@@ -145,9 +145,13 @@ export async function deleteClassroom(id: string) {
  * Returns courses filtered by the student's classroom assignment.
  */
 export async function getStudentAccessibleCourses(studentId: string) {
+  const session = await getSessionAction();
+  if (!session) return [];
+  const targetStudentId = session.role === 'student' ? session.id : studentId;
+
   await dbConnect();
   // 1. Find the classroom(s) this student belongs to
-  const classrooms = await ClassroomModel.find({ students: studentId }).lean();
+  const classrooms = await ClassroomModel.find({ students: targetStudentId }).lean();
 
   if (!classrooms || classrooms.length === 0) {
     return []; // No classroom, no courses (Strict security as per requirement)
@@ -174,8 +178,12 @@ export async function getStudentAccessibleCourses(studentId: string) {
  * Get classrooms a student belongs to — for the student's classroom view.
  */
 export async function getStudentClassrooms(studentId: string) {
+  const session = await getSessionAction();
+  if (!session) return [];
+  const targetStudentId = session.role === 'student' ? session.id : studentId;
+
   await dbConnect();
-  const classrooms = await ClassroomModel.find({ students: studentId })
+  const classrooms = await ClassroomModel.find({ students: targetStudentId })
     .populate('courses', 'title code isPublished thumbnail description')
     .populate('createdBy', 'firstName lastName')
     .lean();
@@ -196,8 +204,8 @@ export async function getStudentClassrooms(studentId: string) {
 export async function addStudentToClassroom(classroomId: string, studentId: string) {
   try {
     const session = await getSessionAction();
-    if (!session || (session.role !== 'administrator' && session.role !== 'teacher')) {
-      return { error: 'Unauthorized' };
+    if (!session || !['administrator', 'superadmin'].includes(session.role)) {
+      return { error: 'Unauthorized: Only administrators can manage classrooms.' };
     }
 
     await dbConnect();
@@ -218,8 +226,8 @@ export async function addStudentToClassroom(classroomId: string, studentId: stri
 export async function removeStudentFromClassroom(classroomId: string, studentId: string) {
   try {
     const session = await getSessionAction();
-    if (!session || (session.role !== 'administrator' && session.role !== 'teacher')) {
-      return { error: 'Unauthorized' };
+    if (!session || !['administrator', 'superadmin'].includes(session.role)) {
+      return { error: 'Unauthorized: Only administrators can manage classrooms.' };
     }
 
     await dbConnect();
@@ -240,8 +248,8 @@ export async function removeStudentFromClassroom(classroomId: string, studentId:
 export async function assignCoursesToClassroom(classroomId: string, courseIds: string[]) {
   try {
     const session = await getSessionAction();
-    if (!session || (session.role !== 'administrator' && session.role !== 'teacher')) {
-      return { error: 'Unauthorized' };
+    if (!session || !['administrator', 'superadmin'].includes(session.role)) {
+      return { error: 'Unauthorized: Only administrators can manage classrooms.' };
     }
 
     await dbConnect();

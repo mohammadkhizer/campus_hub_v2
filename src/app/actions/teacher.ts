@@ -63,7 +63,15 @@ export async function gradeSubmissionAction(submissionId: string, data: { grade:
     }
 
     await dbConnect();
-    
+
+    const existingSub = await SubmissionModel.findById(submissionId).select('assignment').lean();
+    if (!existingSub) return { success: false, error: 'Submission not found' };
+    const assignment = await AssignmentModel.findById((existingSub as any).assignment).select('course').lean();
+    const course = assignment ? await CourseModel.findById((assignment as any).course).select('faculty').lean() : null;
+    if (!course || (course as any).faculty?.toString() !== session.id) {
+      return { success: false, error: 'Unauthorized' };
+    }
+
     const submission = await SubmissionModel.findByIdAndUpdate(
       submissionId,
       { 
@@ -92,7 +100,15 @@ export async function updateSubmissionStatusAction(submissionId: string, status:
     }
 
     await dbConnect();
-    
+
+    const existingSub2 = await SubmissionModel.findById(submissionId).select('assignment').lean();
+    if (!existingSub2) return { success: false, error: 'Submission not found' };
+    const assignment2 = await AssignmentModel.findById((existingSub2 as any).assignment).select('course').lean();
+    const course2 = assignment2 ? await CourseModel.findById((assignment2 as any).course).select('faculty').lean() : null;
+    if (!course2 || (course2 as any).faculty?.toString() !== session.id) {
+      return { success: false, error: 'Unauthorized' };
+    }
+
     const submission = await SubmissionModel.findByIdAndUpdate(
       submissionId,
       { status },

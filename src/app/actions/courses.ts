@@ -28,13 +28,16 @@ export async function notifyStudentsInCourse(courseId: string, type: 'Assignment
     if (!course) return;
 
     // 2. Find all classrooms mapped to this course
-    const classrooms = await Classroom.find({ courses: courseId }).populate('students', 'email').lean();
+    const classrooms = await Classroom.find({ courses: courseId }).populate('students', 'email notificationPrefs').lean();
     
-    // 3. Extract unique student emails
+    // 3. Extract unique student emails (respect optional prefs for Note/Announcement; Quiz/Assignment are mandatory)
     const emails = new Set<string>();
     classrooms.forEach((cls: any) => {
       cls.students.forEach((student: any) => {
-        if (student.email) emails.add(student.email);
+        if (!student.email) return;
+        if (type === 'Note' && student.notificationPrefs?.notes === false) return;
+        if (type === 'Announcement' && student.notificationPrefs?.announcements === false) return;
+        emails.add(student.email);
       });
     });
 
@@ -92,7 +95,7 @@ export async function getCourses() {
     const courses = await CourseModel.find(query).sort({ createdAt: -1 }).lean();
     return toDTO<any>(courses);
   } catch (error) {
-    console.error('Error fetching courses:', error);
+    logger.error('Error fetching courses:', { error: (error as any)?.message });
     return [];
   }
 }
@@ -108,11 +111,14 @@ export async function getCourseDetail(courseId: string) {
 
     // Strict RBAC Access Check
     if (session.role === 'student') {
+       if (!(course as any).isPublished) return null;
        const Classroom = (await import('@/models/Classroom')).default;
        const isAssigned = await Classroom.exists({ courses: course._id, students: session.id });
        if (!isAssigned) return null; // Forbidden
     } else if (session.role === 'teacher') {
        if (course.faculty?.toString() !== session.id) return null; // Forbidden
+    } else if (!['administrator', 'superadmin'].includes(session.role)) {
+       return null;
     }
 
     const [notes, quizzes, assignments, announcements] = await Promise.all([
@@ -131,19 +137,34 @@ export async function getCourseDetail(courseId: string) {
        }
     }
 
+    const isAuthorizedStaff =
+      ['administrator', 'superadmin'].includes(session.role) ||
+      (session.role === 'teacher' && course.faculty?.toString() === session.id);
+
+    const sanitizedQuizzes = toDTO<any[]>(quizzes).map((q: any) => ({
+      ...q,
+      password: isAuthorizedStaff ? q.password : undefined,
+      hasPassword: Boolean(q.password),
+      questions: (q.questions || []).map((question: any) => ({
+        ...question,
+        correctAnswer: isAuthorizedStaff ? question.correctAnswer : undefined,
+        explanation: isAuthorizedStaff ? question.explanation : undefined,
+      })),
+    }));
+
     // High-performance mapping for clean client-side hydration
     const courseDetail = {
       ...toDTO<any>(course),
       facultyName,
       notes: toDTO<any>(notes),
-      quizzes: toDTO<any>(quizzes),
+      quizzes: sanitizedQuizzes,
       assignments: toDTO<any>(assignments),
       announcements: toDTO<any>(announcements),
     };
 
     return courseDetail;
   } catch (error: any) {
-    console.error('Error fetching course detail:', error);
+    logger.error('Error fetching course detail:', { error: (error as any)?.message });
     return null;
   }
 }
@@ -177,7 +198,7 @@ export async function createCourse(data: any) {
     return { success: true, id: course._id.toString() };
   } catch (error: any) {
     logger.error('createCourse error', { error: error.message });
-    console.error('Server Action Error (createCourse):', error);
+    logger.error('Server Action Error (createCourse):', { error: (error as any)?.message });
     
     // Handle Mongoose duplicate key error (code 11000)
     if (error.code === 11000) {
@@ -196,13 +217,17 @@ export async function createCourse(data: any) {
 
 export async function updateCourseStatus(courseId: string, isPublished: boolean) {
   try {
+    const session = await getSessionAction();
+    if (!session || !['administrator', 'superadmin'].includes(session.role)) {
+      return { success: false, error: 'Unauthorized' };
+    }
     await dbConnect();
     await CourseModel.findByIdAndUpdate(courseId, { isPublished });
     revalidatePath(`/admin`);
     revalidatePath(`/courses/${courseId}`);
     return { success: true };
   } catch (error) {
-    console.error('Error updating course status:', error);
+    logger.error('Error updating course status:', { error: (error as any)?.message });
     return { success: false };
   }
 }
@@ -228,7 +253,7 @@ export async function saveNote(data: { courseId: string; title: string; descript
     revalidatePath(`/courses/${data.courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error saving note:', error);
+    logger.error('Error saving note:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Unknown error" };
   }
 }
@@ -254,7 +279,7 @@ export async function saveAnnouncement(data: { courseId: string; title: string; 
     revalidatePath(`/courses/${data.courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error saving announcement:', error);
+    logger.error('Error saving announcement:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Unknown error" };
   }
 }
@@ -280,18 +305,29 @@ export async function saveAssignment(data: { courseId: string; title: string; de
     revalidatePath(`/courses/${data.courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error saving assignment:', error);
+    logger.error('Error saving assignment:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Unknown error" };
   }
 }
 
 export async function submitAssignment(data: { assignmentId: string; studentId: string; studentName: string; fileUrl: string }) {
   try {
+    const session = await getSessionAction();
+    if (!session || session.role !== 'student') {
+      return { success: false, error: "Unauthorized" };
+    }
+
     await dbConnect();
     
     const assignment = await AssignmentModel.findById(data.assignmentId).lean();
     if (!assignment) {
       return { success: false, error: "Assignment not found" };
+    }
+
+    const Classroom = (await import('@/models/Classroom')).default;
+    const isEnrolled = await Classroom.exists({ courses: (assignment as any).course, students: session.id });
+    if (!isEnrolled) {
+      return { success: false, error: "You are not enrolled in this course." };
     }
 
     const now = new Date();
@@ -301,32 +337,66 @@ export async function submitAssignment(data: { assignmentId: string; studentId: 
       return { success: false, error: "The deadline for this assignment has passed. Submissions are no longer accepted." };
     }
 
-    await SubmissionModel.create({ ...data, assignment: data.assignmentId, student: data.studentId });
+    await SubmissionModel.create({
+      ...data,
+      assignment: data.assignmentId,
+      student: session.id,
+      studentName: `${session.firstName} ${session.lastName}`,
+    });
     return { success: true };
   } catch (error: any) {
-    console.error('Error submitting assignment:', error);
+    logger.error('Error submitting assignment:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Failed to submit assignment" };
   }
 }
 
 export async function getSubmissions(assignmentId: string) {
   try {
+    const session = await getSessionAction();
+    if (!session) return [];
+
     await dbConnect();
+    if (session.role === 'student') {
+      const subs = await SubmissionModel.find({ assignment: assignmentId, student: session.id }).sort({ createdAt: -1 }).lean();
+      return toDTO<any>(subs);
+    }
+    if (session.role === 'teacher') {
+      const assignment = await AssignmentModel.findById(assignmentId).select('course').lean();
+      if (!assignment) return [];
+      const course = await CourseModel.findById((assignment as any).course).select('faculty').lean();
+      if (!course || (course as any).faculty?.toString() !== session.id) return [];
+    } else if (!['administrator', 'superadmin'].includes(session.role)) {
+      return [];
+    }
+
     const submissions = await SubmissionModel.find({ assignment: assignmentId }).sort({ createdAt: -1 }).lean();
     return toDTO<any>(submissions);
   } catch (error) {
-    console.error('Error fetching submissions:', error);
+    logger.error('Error fetching submissions:', { error: (error as any)?.message });
     return [];
   }
 }
 
 export async function gradeSubmission(submissionId: string, grade: string, feedback: string) {
   try {
+    const session = await getSessionAction();
+    if (!session || !['teacher', 'administrator', 'superadmin'].includes(session.role)) {
+      return { success: false, error: "Unauthorized" };
+    }
     await dbConnect();
+    if (session.role === 'teacher') {
+      const sub = await SubmissionModel.findById(submissionId).select('assignment').lean();
+      if (!sub) return { success: false, error: "Submission not found" };
+      const assignment = await AssignmentModel.findById((sub as any).assignment).select('course').lean();
+      const course = assignment ? await CourseModel.findById((assignment as any).course).select('faculty').lean() : null;
+      if (!course || (course as any).faculty?.toString() !== session.id) {
+        return { success: false, error: "Unauthorized" };
+      }
+    }
     await SubmissionModel.findByIdAndUpdate(submissionId, { grade, feedback, status: 'graded' });
     return { success: true };
   } catch (error) {
-    console.error('Error grading submission:', error);
+    logger.error('Error grading submission:', { error: (error as any)?.message });
     return { success: false };
   }
 }
@@ -337,37 +407,49 @@ export async function enrollInCourse(courseId: string, studentId: string) {
     if (!session || !['student', 'superadmin'].includes(session.role)) {
       return { success: false, error: "Only students can enroll in courses." };
     }
+    const targetStudentId = session.role === 'student' ? session.id : studentId;
 
     await dbConnect();
-    await EnrollmentModel.create({ course: courseId, student: studentId });
+    await EnrollmentModel.create({ course: courseId, student: targetStudentId });
     revalidatePath(`/courses/${courseId}`);
     return { success: true };
   } catch (error) {
-    console.error('Error enrolling in course:', error);
+    logger.error('Error enrolling in course:', { error: (error as any)?.message });
     return { success: false };
   }
 }
 
 export async function getEnrolledCourses(studentId: string) {
   try {
+    const session = await getSessionAction();
+    if (!session) return [];
+    if (session.role === 'student' && studentId !== session.id) return [];
+
     await dbConnect();
     const enrollments = await EnrollmentModel.find({ student: studentId }).lean();
     const courseIds = enrollments.map((e: any) => e.course);
     const courses = await CourseModel.find({ _id: { $in: courseIds } }).lean();
     return toDTO<any>(courses);
   } catch (error) {
-    console.error('Error fetching enrolled courses:', error);
+    logger.error('Error fetching enrolled courses:', { error: (error as any)?.message });
     return [];
   }
 }
 
 export async function checkEnrollment(courseId: string, studentId: string) {
   try {
+    const session = await getSessionAction();
+    if (!session) return false;
+    const targetStudentId = session.role === 'student' ? session.id : studentId;
+
     await dbConnect();
-    const enrollment = await EnrollmentModel.findOne({ course: courseId, student: studentId });
+    const Classroom = (await import('@/models/Classroom')).default;
+    const assigned = await Classroom.exists({ courses: courseId, students: targetStudentId });
+    if (assigned) return true;
+    const enrollment = await EnrollmentModel.findOne({ course: courseId, student: targetStudentId });
     return !!enrollment;
   } catch (error) {
-    console.error('Error checking enrollment:', error);
+    logger.error('Error checking enrollment:', { error: (error as any)?.message });
     return false;
   }
 }
@@ -393,7 +475,7 @@ export async function updateCourse(courseId: string, data: any) {
     revalidatePath(`/courses/${courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Server Action Error (updateCourse):', error);
+    logger.error('Server Action Error (updateCourse):', { error: (error as any)?.message });
     if (error.code === 11000) {
       return { success: false, error: "Course Code already exists." };
     }
@@ -422,7 +504,7 @@ export async function deleteCourse(courseId: string) {
     revalidatePath('/courses');
     return { success: true };
   } catch (error) {
-    console.error('Error deleting course:', error);
+    logger.error('Error deleting course:', { error: (error as any)?.message });
     return { success: false };
   }
 }
@@ -441,7 +523,7 @@ export async function updateNote(noteId: string, data: { courseId: string; title
     revalidatePath(`/courses/${data.courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error updating note:', error);
+    logger.error('Error updating note:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Failed to update note" };
   }
 }
@@ -459,7 +541,7 @@ export async function deleteNote(noteId: string, courseId: string) {
     revalidatePath(`/courses/${courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error deleting note:', error);
+    logger.error('Error deleting note:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Failed to delete note" };
   }
 }
@@ -478,7 +560,7 @@ export async function updateAnnouncement(annId: string, data: { courseId: string
     revalidatePath(`/courses/${data.courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error updating announcement:', error);
+    logger.error('Error updating announcement:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Failed to update announcement" };
   }
 }
@@ -496,7 +578,7 @@ export async function deleteAnnouncement(annId: string, courseId: string) {
     revalidatePath(`/courses/${courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error deleting announcement:', error);
+    logger.error('Error deleting announcement:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Failed to delete announcement" };
   }
 }
@@ -515,7 +597,7 @@ export async function updateAssignment(assignmentId: string, data: { courseId: s
     revalidatePath(`/courses/${data.courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error updating assignment:', error);
+    logger.error('Error updating assignment:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Failed to update assignment" };
   }
 }
@@ -534,7 +616,7 @@ export async function deleteAssignment(assignmentId: string, courseId: string) {
     revalidatePath(`/courses/${courseId}`);
     return { success: true };
   } catch (error: any) {
-    console.error('Error deleting assignment:', error);
+    logger.error('Error deleting assignment:', { error: (error as any)?.message });
     return { success: false, error: error.message || "Failed to delete assignment" };
   }
 }

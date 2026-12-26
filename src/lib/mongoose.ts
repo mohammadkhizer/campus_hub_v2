@@ -20,6 +20,10 @@ async function dbConnect() {
     return cached.conn;
   }
 
+  if (!MONGODB_URI) {
+    throw new Error('MONGODB_URI is not defined. Check your environment configuration.');
+  }
+
   if (!cached.promise) {
     const opts = {
       bufferCommands: false,
@@ -37,23 +41,8 @@ async function dbConnect() {
       logger.info('✅ DB: Connected to Primary');
       cached.isBackup = false;
       return m;
-    }).catch(async (err) => {
-      logger.error('❌ DB: Primary Connection Failed', { error: err.message });
-      
-      if (MONGODB_BACKUP_URI) {
-        logger.warn('⚠️ DB: Trying Backup...');
-        try {
-          const backupConn = await mongoose.connect(MONGODB_BACKUP_URI, opts);
-          logger.security('🚨 DB: FAILOVER SUCCESSFUL');
-          cached.isBackup = true;
-          return backupConn;
-        } catch (backupErr: any) {
-          logger.error('❌ DB: Backup Connection Failed', { error: backupErr.message });
-          cached.promise = null;
-          throw new Error('Database Connection Error');
-        }
-      }
-      
+    }).catch((err) => {
+      logger.error('❌ DB: Primary Connection Failed (automatic failover disabled)', { error: err.message, skipPersist: true });
       cached.promise = null;
       throw err;
     });

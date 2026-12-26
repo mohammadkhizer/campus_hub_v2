@@ -24,7 +24,6 @@ export type Role = 'student' | 'teacher' | 'administrator' | 'superadmin';
 export interface NavItem {
   title: string;
   href: string;          // always a full page path — never a #anchor
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   icon: any;
   roles: Role[];
   group?: string;        // used as section header in the mobile drawer only
@@ -49,13 +48,13 @@ export const NAVIGATION_CONFIG: NavItem[] = [
   { title: 'Quizzes',   href: '/quizzes',             icon: Trophy,          roles: ['student'], group: 'Learn'  },
   { title: 'Placements', href: '/student/placements',  icon: Briefcase,       roles: ['student'], group: 'Career' },
   { title: 'Feedback',  href: '/feedback',            icon: MessageSquare,   roles: ['student'], group: 'Engage' },
-  { title: 'Profile',   href: '/profile',             icon: UserCircle,      roles: ['student'], group: 'Account'},
+  { title: 'Settings',  href: '/settings',            icon: UserCircle,      roles: ['student'], group: 'Account'},
 
   /* ─── TEACHER (4 links) ─────────────────────────────────────── */
   { title: 'Dashboard',   href: '/teacher/dashboard',  icon: LayoutDashboard, roles: ['teacher'], group: 'Main'     },
   { title: 'Courses',     href: '/courses',            icon: BookOpen,        roles: ['teacher'], group: 'Teaching' },
   { title: 'Leaderboard', href: '/admin/leaderboard',  icon: Trophy,          roles: ['teacher'], group: 'Teaching' },
-  { title: 'Profile',     href: '/profile',            icon: UserCircle,      roles: ['teacher'], group: 'Account'  },
+  { title: 'Settings',    href: '/settings',           icon: UserCircle,      roles: ['teacher'], group: 'Account'  },
 
   /* ─── ADMINISTRATOR (7 links) ───────────────────────────────── */
   { title: 'Dashboard',   href: '/admin/dashboard',    icon: LayoutDashboard, roles: ['administrator'], group: 'Main'   },
@@ -64,7 +63,7 @@ export const NAVIGATION_CONFIG: NavItem[] = [
   { title: 'Leaderboard', href: '/admin/leaderboard',  icon: Trophy,          roles: ['administrator'], group: 'Manage' },
   { title: 'Placements',  href: '/admin/placements',   icon: Briefcase,       roles: ['administrator'], group: 'Manage' },
   { title: 'Grievances',  href: '/admin/complaints',   icon: Megaphone,       roles: ['administrator'], group: 'Manage' },
-  { title: 'Profile',     href: '/profile',            icon: UserCircle,      roles: ['administrator'], group: 'Account'},
+  { title: 'Settings',    href: '/settings',           icon: UserCircle,      roles: ['administrator'], group: 'Account'},
 
   /* ─── SUPERADMIN (6 links) ──────────────────────────────────── */
   { title: 'Dashboard',   href: '/superadmin/dashboard', icon: LayoutDashboard, roles: ['superadmin'], group: 'System' },
@@ -72,7 +71,7 @@ export const NAVIGATION_CONFIG: NavItem[] = [
   { title: 'System Logs', href: '/superadmin/logs',      icon: Database,        roles: ['superadmin'], group: 'System' },
   { title: 'Feedbacks',   href: '/superadmin/feedback',  icon: MessageSquare,   roles: ['superadmin'], group: 'System' },
   { title: 'Faculty',     href: '/admin/dashboard',      icon: Users,           roles: ['superadmin'], group: 'System' },
-  { title: 'Profile',     href: '/profile',              icon: UserCircle,      roles: ['superadmin'], group: 'Account'},
+  { title: 'Settings',    href: '/settings',             icon: UserCircle,      roles: ['superadmin'], group: 'Account'},
 ];
 
 // ---------------------------------------------------------------------------

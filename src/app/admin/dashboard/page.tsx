@@ -309,7 +309,7 @@ function AdminContent() {
                                 <AlertDialogContent>
                                   <AlertDialogHeader>
                                     <AlertDialogTitle>Delete course?</AlertDialogTitle>
-                                    <AlertDialogDescription>Permanent removal of "{course.title}" and all related data.</AlertDialogDescription>
+                                    <AlertDialogDescription>Permanent removal of &quot;{course.title}&quot; and all related data.</AlertDialogDescription>
                                   </AlertDialogHeader>
                                   <AlertDialogFooter>
                                     <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -482,7 +482,7 @@ function AdminContent() {
                               </AlertDialogTrigger>
                               <AlertDialogContent>
                                 <AlertDialogHeader>
-                                  <AlertDialogTitle>Delete "{cls.name}"?</AlertDialogTitle>
+                                  <AlertDialogTitle>Delete &quot;{cls.name}&quot;?</AlertDialogTitle>
                                   <AlertDialogDescription>
                                     This will permanently remove this classroom and all student/course assignments.
                                   </AlertDialogDescription>

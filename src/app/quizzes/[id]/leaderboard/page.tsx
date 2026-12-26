@@ -4,7 +4,7 @@ import { useEffect, useState, use, useMemo } from 'react';
 import { Navbar } from '@/components/navbar';
 import { RouteGuard } from '@/components/route-guard';
 import { useAuth } from '@/context/auth-context';
-import { getQuizAttempts, getQuiz, deleteAttempt } from '@/lib/store';
+import { getQuizAttempts, getQuiz, resetAttempt, grantExtraTime } from '@/lib/store';
 import { Quiz, QuizAttempt } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -69,14 +69,39 @@ function QuizLeaderboardContent({ id }: { id: string }) {
   }, [attempts, searchTerm, sortOrder]);
 
   const handleDeleteAttempt = async (attemptId: string) => {
-    if (confirm("Are you sure you want to delete this attempt?")) {
-      const result = await deleteAttempt(attemptId);
-      if (result.success) {
-        toast({ title: "Attempt Deleted", description: "The quiz attempt has been removed." });
-        fetchData();
-      } else {
-        toast({ title: "Error", description: result.error || "Failed to delete attempt", variant: "destructive" });
-      }
+    const reason = prompt("Enter a reason for resetting/archiving this attempt (min 5 chars):");
+    if (!reason || reason.trim().length < 5) {
+      toast({ title: "Reason required", description: "Please enter at least 5 characters.", variant: "destructive" });
+      return;
+    }
+    const result = await resetAttempt(attemptId, reason.trim());
+    if (result.success) {
+      toast({ title: "Attempt Archived & Reset", description: "The old attempt was archived and the student may re-attempt." });
+      fetchData();
+    } else {
+      toast({ title: "Error", description: result.error || "Failed to reset attempt", variant: "destructive" });
+    }
+  };
+
+  const handleGrantExtraTime = async () => {
+    const minutesStr = prompt("Extra minutes to grant for this quiz (1-180):", "10");
+    if (!minutesStr) return;
+    const extraMinutes = Number(minutesStr);
+    if (!Number.isInteger(extraMinutes) || extraMinutes < 1 || extraMinutes > 180) {
+      toast({ title: "Invalid minutes", description: "Enter an integer between 1 and 180.", variant: "destructive" });
+      return;
+    }
+    const reason = prompt("Reason for granting extra time (min 5 chars):");
+    if (!reason || reason.trim().length < 5) {
+      toast({ title: "Reason required", description: "Please enter at least 5 characters.", variant: "destructive" });
+      return;
+    }
+    const result = await grantExtraTime({ quizId: id, extraMinutes, reason: reason.trim() });
+    if (result.success) {
+      toast({ title: "Extra Time Granted", description: `Updated ${result.data.updatedCount} attempt(s).` });
+      fetchData();
+    } else {
+      toast({ title: "Error", description: result.error || "Failed to grant extra time", variant: "destructive" });
     }
   };
 
@@ -191,6 +216,11 @@ function QuizLeaderboardContent({ id }: { id: string }) {
                 <CardTitle className="text-xl">Rankings</CardTitle>
                 <CardDescription>Based on performance and accuracy.</CardDescription>
               </div>
+              {(profile?.role === 'administrator' || profile?.role === 'teacher' || profile?.role === 'superadmin') && (
+                <Button variant="outline" size="sm" onClick={handleGrantExtraTime}>
+                  <Clock className="mr-2 h-4 w-4" /> Grant Extra Time
+                </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent className="p-0">

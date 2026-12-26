@@ -6,6 +6,7 @@ import { getSessionAction } from '@/app/actions/auth';
 import { logger } from './logger';
 import { UserRole } from './constants';
 import { checkIdempotency, saveIdempotency } from './idempotency';
+import { isMaintenanceMode, getMaintenanceMessage } from './maintenance';
 
 /**
  * Standardized Context for all Server Actions
@@ -48,6 +49,10 @@ export async function createAction<I extends z.ZodType, O>(
   const { name, inputSchema, allowedRoles, handler } = options;
 
   try {
+    if (isMaintenanceMode()) {
+      return { success: false, error: getMaintenanceMessage(), code: 'MAINTENANCE_MODE' };
+    }
+
     // 1. Database Connection (Cached via mongoose.ts)
     await dbConnect();
 
@@ -109,7 +114,7 @@ export async function createAction<I extends z.ZodType, O>(
     return { 
       success: false, 
       error: error.message || 'An unexpected error occurred.', 
-      code: 'INTERNAL_ERROR' 
+      code: (error as any)?.code === 'FORBIDDEN' ? 'FORBIDDEN' : 'INTERNAL_ERROR' 
     };
   }
 }

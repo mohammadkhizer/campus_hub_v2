@@ -1,3 +1,11 @@
+"use client";
+
+import { RouteGuard } from '@/components/route-guard';
+
 export default function TestPage() {
-  return <div>Test Route Works</div>;
+  return (
+    <RouteGuard allowedRole="superadmin">
+      <div>Test Route Works</div>
+    </RouteGuard>
+  );
 }

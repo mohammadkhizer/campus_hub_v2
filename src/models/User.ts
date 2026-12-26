@@ -10,6 +10,10 @@ const UserSchema = new mongoose.Schema({
   contactNumber: { type: String },
   passwordVersion: { type: Number, default: 0 },
   authProvider: { type: String, enum: ['local', 'google'], default: 'local' },
+  notificationPrefs: {
+    notes: { type: Boolean, default: true },
+    announcements: { type: Boolean, default: true },
+  },
 }, { timestamps: true });
 
 export default mongoose.models.User || mongoose.model('User', UserSchema);

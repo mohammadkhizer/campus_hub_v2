@@ -1,22 +1,92 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-describe('Quiz Attempt & Score Calculation', () => {
-  it('calculates score percentage correctly', () => {
-    const calculateScore = (correctAnswers: number, totalQuestions: number) => {
-      if (totalQuestions === 0) return 0;
-      return Math.round((correctAnswers / totalQuestions) * 100);
-    };
+const mockCookiesGet = vi.fn();
+vi.mock('next/headers', () => ({
+  cookies: vi.fn(async () => ({ set: vi.fn(), get: mockCookiesGet, delete: vi.fn() })),
+  headers: vi.fn(async () => new Map()),
+}));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/lib/mongoose', () => ({ default: vi.fn(async () => ({})) }));
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ success: true, limit: 50, remaining: 49, reset: 60 })),
+}));
+vi.mock('@/lib/idempotency', () => ({
+  checkIdempotency: vi.fn(async () => null),
+  saveIdempotency: vi.fn(async () => undefined),
+}));
+vi.mock('@/lib/logger', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), security: vi.fn() },
+}));
 
-    expect(calculateScore(8, 10)).toBe(80);
-    expect(calculateScore(10, 10)).toBe(100);
-    expect(calculateScore(0, 5)).toBe(0);
+let currentUser: any = null;
+vi.mock('jsonwebtoken', () => ({
+  default: { verify: vi.fn(() => ({ userId: currentUser._id, pv: 0 })) },
+  verify: vi.fn(() => ({ userId: currentUser._id, pv: 0 })),
+}));
+vi.mock('@/models/User', () => ({
+  default: { findById: vi.fn(() => ({ select: () => ({ lean: async () => currentUser }) })) },
+}));
+
+vi.mock('@/models/Course', () => ({
+  default: {
+    findById: vi.fn(() => ({
+      select: () => ({ lean: async () => ({ _id: 'c1', isPublished: true, faculty: 'teacher-1' }) }),
+      lean: async () => ({ _id: 'c1', isPublished: true, faculty: 'teacher-1' }),
+    })),
+  },
+}));
+vi.mock('@/models/Classroom', () => ({
+  default: { exists: vi.fn(async () => true) },
+}));
+vi.mock('@/models/Quiz', () => ({
+  default: {
+    findById: vi.fn(() => ({
+      lean: async () => ({
+        _id: 'quiz-1',
+        course: 'c1',
+        title: 'Unit Quiz',
+        isPublished: true,
+        questions: [
+          { _id: 'q1', type: 'mcq', options: ['A', 'B'], correctAnswer: 'A', points: 2 },
+          { _id: 'q2', type: 'fill-in-the-blanks', correctAnswer: 'Paris', points: 3 },
+        ],
+      }),
+    })),
+  },
+}));
+
+const mockAttemptFindOne = vi.fn();
+const mockAttemptCreate = vi.fn();
+vi.mock('@/models/Attempt', () => ({
+  default: {
+    findOne: (...args: any[]) => mockAttemptFindOne(...args),
+    create: (...args: any[]) => mockAttemptCreate(...args),
+  },
+}));
+
+describe('Quizzes Server-Side Scoring (Real src/ imports)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentUser = { _id: 'student-1', role: 'student', email: 's@test.edu', passwordVersion: 0 };
+    mockCookiesGet.mockReturnValue({ value: 'jwt' });
   });
 
-  it('determines passing status based on 60% threshold', () => {
-    const isPassing = (scorePercent: number) => scorePercent >= 60;
+  it('calculates objective scores on the server (ignoring case/whitespace) and ignores client score', async () => {
+    const { serverSaveAttempt } = await import('@/app/actions/quizzes');
+    mockAttemptFindOne.mockReturnValue({ lean: async () => null });
+    mockAttemptCreate.mockImplementation(async (doc: any) => ({ _id: 'att-1', ...doc }));
 
-    expect(isPassing(80)).toBe(true);
-    expect(isPassing(60)).toBe(true);
-    expect(isPassing(59)).toBe(false);
+    const res: any = await serverSaveAttempt({
+      quizId: 'quiz-1',
+      studentId: 'student-1',
+      answers: { q1: ' a ', q2: 'paris' },
+      score: 999, // client-supplied score must be ignored
+    });
+
+    expect(res.success).toBe(true);
+    expect(res.data.score).toBe(5);
+    expect(mockAttemptCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ score: 5, status: 'completed' })
+    );
   });
 });

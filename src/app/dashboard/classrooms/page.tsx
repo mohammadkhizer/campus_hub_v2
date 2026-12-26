@@ -59,7 +59,7 @@ function ClassroomsContent() {
               <School className="h-16 w-16 text-muted-foreground/30 mb-4" />
               <h3 className="text-lg font-semibold text-muted-foreground mb-2">No Classrooms Assigned</h3>
               <p className="text-sm text-muted-foreground max-w-md">
-                You haven't been assigned to any classroom yet. Contact your administrator or teacher to get enrolled in a classroom.
+                You haven&apos;t been assigned to any classroom yet. Contact your administrator or teacher to get enrolled in a classroom.
               </p>
             </CardContent>
           </Card>

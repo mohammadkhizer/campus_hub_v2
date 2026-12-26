@@ -21,7 +21,11 @@ export async function getStudentMetricsAction() {
     const courseIds = classrooms.flatMap(c => c.courses);
 
     // 2. Quiz Rank (Average across all taken quizzes compared to others)
-    const studentAttempts = await Attempt.find({ student: session.id });
+    const studentAttempts = await Attempt.find({
+      student: session.id,
+      status: { $ne: 'in_progress' },
+      isArchived: { $ne: true },
+    });
     let quizRank = "--";
     if (studentAttempts.length > 0) {
       // Very simple rank logic: Average score percentile
@@ -29,7 +33,11 @@ export async function getStudentMetricsAction() {
       
       // Get all attempts for same quizzes to compare
       const quizIds = studentAttempts.map(a => a.quiz);
-      const allAttempts = await Attempt.find({ quiz: { $in: quizIds } });
+      const allAttempts = await Attempt.find({
+        quiz: { $in: quizIds },
+        status: { $ne: 'in_progress' },
+        isArchived: { $ne: true },
+      });
       
       const allAverages = allAttempts.reduce((acc: any, curr) => {
         const studentId = curr.student.toString();
